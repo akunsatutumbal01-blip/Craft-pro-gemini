@@ -1,4 +1,4 @@
-name: Unpack ZIP
+name: Build APK from ZIP
 
 on:
   workflow_dispatch: {}
@@ -7,20 +7,41 @@ permissions:
   contents: write
 
 jobs:
-  unpack:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Ekstrak zip ke root repo
+      - name: Ekstrak zip di runner
         run: |
-          rm -rf /tmp/unpacked
-          mkdir -p /tmp/unpacked
-          unzip -q chesscraft-pro-fixed.zip -d /tmp/unpacked
-          cp -a /tmp/unpacked/chesscraft-pro-main/. .
-          rm -f chesscraft-pro-fixed.zip .github/workflows/unpack.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Extract chesscraft-pro-fixed.zip"
-          git push
+          unzip -q chesscraft-pro-fixed.zip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Unduh Stockfish 19 resmi (GPLv3)
+        working-directory: chesscraft-pro-main
+        run: |
+          curl -fsSL -o sf.tar.gz https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz
+          echo "ebb24051aa4a222b4daaf049b882ecf1163d370c128fe02316602643f4d5e426  sf.tar.gz" | sha256sum -c -
+          tar xzf sf.tar.gz stockfish/stockfish-android-arm64-universal
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          mv stockfish/stockfish-android-arm64-universal app/src/main/jniLibs/arm64-v8a/libstockfish.so
+
+      - name: Test core dan build APK debug
+        working-directory: chesscraft-pro-main
+        run: gradle :core:test :app:assembleDebug --stacktrace
+
+      - name: Buat GitHub Release (APK siap unduh)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }}
+          body: APK debug ChessCraft Pro v2 (versi perbaikan).
+          files: chesscraft-pro-main/app/build/outputs/apk/debug/app-debug.apk
